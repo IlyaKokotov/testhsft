@@ -1,0 +1,98 @@
+<main class="container">
+    <h1>GitHub User Analyzer</h1>
+    <p class="subtitle">Explore a user's public repositories and technologies.</p>
+
+    <form class="search" #searchForm="ngForm" (ngSubmit)="search()" novalidate>
+        <input
+            name="githubUsername"
+            [(ngModel)]="githubUsername"
+            #usernameControl="ngModel"
+            placeholder="GitHub username"
+            aria-label="GitHub username"
+            aria-describedby="username-rules"
+            [attr.aria-invalid]="usernameControl.invalid"
+            [pattern]="githubUsernamePattern"
+            required
+            maxlength="39"
+            autocomplete="off"
+            autocapitalize="none"
+            spellcheck="false"
+        >
+        <button type="submit" [disabled]="loading || usernameControl.invalid">
+            {{ loading ? 'Searching…' : 'Search' }}
+        </button>
+    </form>
+
+    <p
+        id="username-rules"
+        class="error"
+        *ngIf="usernameControl.invalid && (usernameControl.dirty || usernameControl.touched)"
+    >
+        {{ usernameRulesMessage }}
+    </p>
+
+    <p class="error" *ngIf="error">{{ error }}</p>
+
+    <section class="card" *ngIf="data as user">
+        <header class="profile">
+            <img [src]="user.avatar_url" [alt]="user.username + ' avatar'">
+            <div>
+                <h2>{{ user.name || user.username }}</h2>
+                <a [href]="user.profile_url" target="_blank" rel="noopener">
+                    @{{ user.username }}
+                </a>
+            </div>
+        </header>
+
+        <div class="stats">
+            <article>
+                <strong>{{ user.followers }}</strong>
+                <span>Followers</span>
+            </article>
+            <article>
+                <strong>{{ user.repositories.length }}</strong>
+                <span>Public repositories</span>
+            </article>
+            <article>
+                <strong>
+                    {{ user.most_used_languages.length ? user.most_used_languages.join(', ') : '—' }}
+                </strong>
+                <span>Most used technologies</span>
+            </article>
+        </div>
+
+        <p class="notice" *ngIf="user.messages.followers">
+            {{ user.messages.followers }}
+        </p>
+        <p class="notice" *ngIf="user.messages.repositories">
+            {{ user.messages.repositories }}
+        </p>
+
+        <div *ngIf="user.technologies.length">
+            <h3>Technologies</h3>
+            <div class="tags">
+                <span *ngFor="let technology of user.technologies">{{ technology }}</span>
+            </div>
+        </div>
+
+        <div *ngIf="user.repositories.length">
+            <h3>Repositories</h3>
+            <ul class="repos">
+                <li *ngFor="let repository of user.repositories | slice:0:visibleRepositoryCount">
+                    <a [href]="repository.url" target="_blank" rel="noopener">
+                        {{ repository.name }}
+                    </a>
+                    <span>{{ repository.language || 'No language data' }}</span>
+                </li>
+            </ul>
+            <button
+                class="show-more"
+                type="button"
+                *ngIf="visibleRepositoryCount < user.repositories.length"
+                (click)="showMoreRepositories()"
+            >
+                Show more repositories
+            </button>
+        </div>
+    </section>
+</main>
