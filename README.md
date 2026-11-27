@@ -106,6 +106,6 @@ two. GitHub also returns `X-RateLimit-Limit`, `X-RateLimit-Used`, and
 
 ### Notes
 
-I sent my clarification questions to the HR contact but did not receive a
-response. Therefore, I am leaving the implementation as it is, based on the
-requirements provided and the assumptions documented above.
+Implementation assumption: "most used language" is calculated by counting the
+repositories whose primary language matches. The requirements do not specify
+code-volume weighting.
