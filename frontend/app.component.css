@@ -30,7 +30,8 @@ h1 { margin-bottom: 8px; }
     font-weight: 600;
     padding: 0 22px;
 }
-.search button:disabled { cursor: wait; opacity: .65; }
+.search button:disabled { cursor: not-allowed; opacity: .65; }
+.search button.loading { cursor: wait; }
 
 .error, .notice { border-radius: 8px; padding: 12px 14px; }
 .error { background: #fee2e2; color: #991b1b; }

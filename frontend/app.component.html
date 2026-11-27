@@ -10,15 +10,18 @@
             placeholder="GitHub username"
             aria-label="GitHub username"
             aria-describedby="username-rules"
-            [attr.aria-invalid]="usernameControl.invalid"
-            [pattern]="githubUsernamePattern"
+            [attr.aria-invalid]="isUsernameInvalid() && (usernameControl.dirty || usernameControl.touched)"
             required
             maxlength="39"
             autocomplete="off"
             autocapitalize="none"
             spellcheck="false"
         >
-        <button type="submit" [disabled]="loading || usernameControl.invalid">
+        <button
+            type="submit"
+            [class.loading]="loading"
+            [disabled]="loading || isUsernameInvalid()"
+        >
             {{ loading ? 'Searching…' : 'Search' }}
         </button>
     </form>
@@ -26,9 +29,9 @@
     <p
         id="username-rules"
         class="error"
-        *ngIf="usernameControl.invalid && (usernameControl.dirty || usernameControl.touched)"
+        *ngIf="isUsernameInvalid() && (usernameControl.dirty || usernameControl.touched)"
     >
-        {{ usernameRulesMessage }}
+        {{ isUsernameEmpty() ? 'Enter a GitHub username.' : usernameRulesMessage }}
     </p>
 
     <p class="error" *ngIf="error">{{ error }}</p>
@@ -92,6 +95,7 @@
                 (click)="showMoreRepositories()"
             >
                 Show more repositories
+                ({{ visibleRepositoryCount }} of {{ user.repositories.length }})
             </button>
         </div>
     </section>

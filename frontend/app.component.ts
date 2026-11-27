@@ -1,20 +1,17 @@
-import { ChangeDetectorRef, Component, OnDestroy } from '@angular/core';
+import { Component, OnDestroy } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { finalize, Subscription } from 'rxjs';
 import { GithubService, GithubUserResult } from './github.service';
 import { environment } from './environments/environment';
 
-
 @Component({
     selector: 'app-root',
     standalone: false,
     templateUrl: './app.component.html',
-    styleUrls: ['./app.component.css']
+    styleUrl: './app.component.css'
 })
-
 export class AppComponent implements OnDestroy {
 
-    readonly githubUsernamePattern = '^(?!.*--)[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$';
     readonly usernameRulesMessage = 'Use 1–39 Latin letters, numbers, or single hyphens. A hyphen cannot be first or last.';
     githubUsername = '';
     data: GithubUserResult | null = null;
@@ -22,32 +19,37 @@ export class AppComponent implements OnDestroy {
     loading = false;
     visibleRepositoryCount = 100;
     private activeSearch: Subscription | null = null;
+    private readonly githubUsernamePattern = /^(?!.*--)[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
     private searchGeneration = 0;
 
-    constructor(
-        private githubService: GithubService,
-        private changeDetector: ChangeDetectorRef
-    ) {}
+    constructor(private githubService: GithubService) {}
 
-    search() {
+    isUsernameEmpty(): boolean {
+        return !this.githubUsername.trim();
+    }
+
+    isUsernameInvalid(): boolean {
         const username = this.githubUsername.trim();
+        return !username || !this.githubUsernamePattern.test(username);
+    }
+
+    search(): void {
+        const username = this.githubUsername.trim();
+        this.cancelActiveSearch();
         if (!username) {
-            this.activeSearch?.unsubscribe();
             this.error = 'Enter a GitHub username.';
             this.data = null;
             this.loading = false;
             return;
         }
-        if (!new RegExp(this.githubUsernamePattern).test(username)) {
-            this.activeSearch?.unsubscribe();
+        if (!this.githubUsernamePattern.test(username)) {
             this.error = this.usernameRulesMessage;
             this.data = null;
             this.loading = false;
             return;
         }
 
-        this.activeSearch?.unsubscribe();
-        const generation = ++this.searchGeneration;
+        const generation = this.searchGeneration;
         this.loading = true;
         this.error = '';
         this.data = null;
@@ -58,7 +60,6 @@ export class AppComponent implements OnDestroy {
             finalize(() => {
                 if (generation === this.searchGeneration) {
                     this.loading = false;
-                    this.changeDetector.detectChanges();
                 }
             })
         ).subscribe({
@@ -77,7 +78,9 @@ export class AppComponent implements OnDestroy {
                 if (generation !== this.searchGeneration) {
                     return;
                 }
-                this.error = error.error?.detail || 'Could not load this GitHub user.';
+                this.error = typeof error.error?.detail === 'string'
+                    ? error.error.detail
+                    : 'Could not load this GitHub user.';
                 if (environment.debug) {
                     console.debug(
                         `[GitHub Analyzer] Search failed in ${(performance.now() - startedAt).toFixed(1)} ms`
@@ -87,11 +90,17 @@ export class AppComponent implements OnDestroy {
         });
     }
 
-    showMoreRepositories() {
+    showMoreRepositories(): void {
         this.visibleRepositoryCount += 100;
     }
 
-    ngOnDestroy() {
+    ngOnDestroy(): void {
+        this.cancelActiveSearch();
+    }
+
+    private cancelActiveSearch(): void {
+        this.searchGeneration += 1;
         this.activeSearch?.unsubscribe();
+        this.activeSearch = null;
     }
 }

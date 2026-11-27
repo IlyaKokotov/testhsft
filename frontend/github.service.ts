@@ -24,14 +24,11 @@ export interface GithubUserResult {
     };
 }
 
-
 @Injectable({
     providedIn: 'root'
 })
-
 export class GithubService {
-
-    private apiUrl = environment.apiUrl;
+    private readonly apiUrl = environment.apiUrl;
 
     constructor(private http: HttpClient) {}
 
@@ -39,5 +36,4 @@ export class GithubService {
         const params = new HttpParams().set('username', username);
         return this.http.get<GithubUserResult>(this.apiUrl, { params });
     }
-
 }
