@@ -1,8 +1,6 @@
-import threading
 import unittest
 
 from backend.cache import TTLCache
-from backend.single_flight import SingleFlight
 
 
 class TTLCacheTests(unittest.TestCase):
@@ -24,33 +22,13 @@ class TTLCacheTests(unittest.TestCase):
 
         self.assertIsNone(cache.get("key"))
 
+    def test_zero_ttl_does_not_store_entries(self):
+        cache = TTLCache(max_entries=2, ttl_seconds=0)
 
-class SingleFlightTests(unittest.TestCase):
-    def test_serializes_the_same_key(self):
-        single_flight = SingleFlight()
-        barrier = threading.Barrier(3)
-        active = 0
-        maximum_active = 0
-        state_lock = threading.Lock()
+        cache.set("key", "value")
 
-        def work():
-            nonlocal active, maximum_active
-            barrier.wait()
-            with single_flight.acquire("same"):
-                with state_lock:
-                    active += 1
-                    maximum_active = max(maximum_active, active)
-                with state_lock:
-                    active -= 1
-
-        threads = [threading.Thread(target=work) for _ in range(2)]
-        for thread in threads:
-            thread.start()
-        barrier.wait()
-        for thread in threads:
-            thread.join()
-
-        self.assertEqual(maximum_active, 1)
+        self.assertIsNone(cache.get("key"))
+        self.assertEqual(len(cache), 0)
 
 
 if __name__ == "__main__":

@@ -7,7 +7,7 @@ upstream API errors.
 
 ### Setup Steps
 
-You can create a virtualenv for the project.
+Python 3.10 or newer is required. You can create a virtualenv for the project.
 
 #### Backend
 
@@ -18,6 +18,14 @@ python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 uvicorn backend.main:app --reload
+```
+
+To run the backend tests, install the development dependencies and execute the
+suite from the project root:
+
+```commandline
+pip install -r requirements-dev.txt
+python -m unittest discover -s backend/tests -v
 ```
 
 #### Frontend
@@ -47,7 +55,7 @@ Production mode uses quieter logs, disables API documentation/debug responses,
 and builds the frontend with a relative `/api/user` URL:
 
 ```commandline
-APP_ENV=production LOG_LEVEL=INFO uvicorn backend.main:app --workers 2 --no-access-log
+APP_ENV=production LOG_LEVEL=INFO uvicorn backend.main:app --no-access-log
 npm run build
 ```
 
@@ -65,11 +73,17 @@ optional but recommended for production to increase the API rate limit. Search
 results are cached briefly (60 seconds by default), so repeated searches return
 quickly while developing.
 
+Run Uvicorn from the project root with `backend.main:app`, as shown above. The
+in-memory cache is process-local, so the documented production command uses one
+worker. Use a shared external cache before scaling the API to multiple workers.
+
 `GITHUB_BASE_URL` can be changed for tests or a GitHub Enterprise installation.
 `GITHUB_API_VERSION` controls the version sent in the
 `X-GitHub-Api-Version` header. The client also sends GitHub's recommended
 `Accept: application/vnd.github+json` media type; this is part of the API
 protocol rather than an environment-specific setting.
+`GITHUB_MAX_REPOSITORY_PAGES` limits repository pagination (10 pages, or up to
+1,000 repositories, by default) so one search cannot exhaust the API quota.
 
 ### REST requests, GraphQL, and rate limits
 

@@ -1,8 +1,15 @@
 import unittest
 
+import requests
+
 from backend.cache import TTLCache
-from backend.errors import InvalidUsernameError, UserNotFoundError
-from backend.single_flight import SingleFlight
+from backend.errors import (
+    GitHubRateLimitError,
+    GitHubTimeoutError,
+    GitHubUnavailableError,
+    InvalidUsernameError,
+    UserNotFoundError,
+)
 from backend.user_service import UserService
 
 
@@ -17,13 +24,16 @@ PROFILE = {
 
 
 class FakeClient:
-    def __init__(self, profile=PROFILE, repositories=None):
+    def __init__(self, profile=PROFILE, repositories=None, error=None):
         self.profile = profile
         self.repositories = repositories
         self.profile_calls = 0
+        self.error = error
 
     def get_user_data(self, _username):
         self.profile_calls += 1
+        if self.error:
+            raise self.error
         return self.profile
 
     def get_user_repos(self, _username):
@@ -35,7 +45,6 @@ class UserServiceTests(unittest.TestCase):
         return UserService(
             github_client=client,
             cache=TTLCache(max_entries=10, ttl_seconds=60),
-            single_flight=SingleFlight(),
         )
 
     def test_rejects_path_traversal_before_calling_github(self):
@@ -76,6 +85,40 @@ class UserServiceTests(unittest.TestCase):
         self.assertEqual(first.technologies, ["Python"])
         self.assertIs(first, second)
         self.assertEqual(client.profile_calls, 1)
+
+    def test_preserves_rate_limit_error(self):
+        service = self.make_service(
+            FakeClient(error=GitHubRateLimitError("rate limited"))
+        )
+
+        with self.assertRaises(GitHubRateLimitError):
+            service.get_user("octocat")
+
+    def test_maps_timeout_to_timeout_error(self):
+        service = self.make_service(FakeClient(error=requests.Timeout()))
+
+        with self.assertRaises(GitHubTimeoutError):
+            service.get_user("octocat")
+
+    def test_maps_request_failure_to_unavailable(self):
+        service = self.make_service(FakeClient(error=requests.RequestException()))
+
+        with self.assertRaises(GitHubUnavailableError):
+            service.get_user("octocat")
+
+    def test_maps_invalid_profile_to_unavailable(self):
+        service = self.make_service(FakeClient(profile={"login": "octocat"}))
+
+        with self.assertRaises(GitHubUnavailableError):
+            service.get_user("octocat")
+
+    def test_maps_invalid_repository_to_unavailable(self):
+        service = self.make_service(
+            FakeClient(repositories=[{"name": "repo", "language": "Python"}])
+        )
+
+        with self.assertRaises(GitHubUnavailableError):
+            service.get_user("octocat")
 
 
 if __name__ == "__main__":

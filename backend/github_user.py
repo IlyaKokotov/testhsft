@@ -1,13 +1,19 @@
 from collections import Counter
+from typing import Any
 
 
 class GitHubUser:
-    def __init__(self, username, followers=0, repositories=None):
+    def __init__(
+        self,
+        username: str,
+        followers: int = 0,
+        repositories: list[dict[str, Any]] | None = None,
+    ) -> None:
         self.username = username
         self.followers = followers
         self.repositories = repositories or []
 
-    def get_most_used_languages(self):
+    def get_most_used_languages(self) -> list[str]:
         """Return every primary language tied for the highest repository count."""
         languages = [
             repository["language"]
@@ -23,7 +29,7 @@ class GitHubUser:
             language for language, count in counts.items() if count == highest_count
         )
 
-    def get_technologies(self):
+    def get_technologies(self) -> list[str]:
         """Return all unique primary repository languages in alphabetical order."""
         return sorted(
             {
@@ -33,7 +39,7 @@ class GitHubUser:
             }
         )
 
-    def to_dict(self):
+    def to_dict(self) -> dict[str, Any]:
         return {
             "username": self.username,
             "followers": self.followers,

@@ -14,5 +14,9 @@ class GitHubTimeoutError(UserServiceError):
     pass
 
 
+class GitHubRateLimitError(UserServiceError):
+    pass
+
+
 class GitHubUnavailableError(UserServiceError):
     pass

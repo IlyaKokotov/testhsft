@@ -1,11 +1,12 @@
 import logging
-from threading import BoundedSemaphore
 from time import perf_counter
+from typing import Any, Protocol
 from urllib.parse import quote
 
 import requests
 
 from .config import Settings, settings
+from .errors import GitHubRateLimitError
 
 
 logger = logging.getLogger(__name__)
@@ -15,7 +16,11 @@ class GitHubProtocolError(requests.RequestException):
     """GitHub returned a successful response with an unexpected shape."""
 
 
-def _headers(client_settings):
+class HttpClient(Protocol):
+    def get(self, url: str, **kwargs: Any) -> requests.Response: ...
+
+
+def _headers(client_settings: Settings) -> dict[str, str]:
     headers = {
         "Accept": "application/vnd.github+json",
         "X-GitHub-Api-Version": client_settings.github_api_version,
@@ -26,28 +31,35 @@ def _headers(client_settings):
 
 
 class GitHubClient:
-    def __init__(self, client_settings: Settings = settings, session=None):
+    def __init__(
+        self,
+        client_settings: Settings = settings,
+        session: HttpClient | None = None,
+    ) -> None:
         self.settings = client_settings
-        self.session = session or requests.Session()
-        self._request_slots = BoundedSemaphore(
-            client_settings.github_max_concurrent_requests
-        )
+        self._http = session or requests
 
-    def _get(self, endpoint, *, operation, params=None):
+    def _get(
+        self,
+        endpoint: str,
+        *,
+        operation: str,
+        params: dict[str, Any] | None = None,
+    ) -> requests.Response:
         started_at = perf_counter()
         try:
-            with self._request_slots:
-                response = self.session.get(
-                    f"{self.settings.github_base_url}{endpoint}",
-                    headers=_headers(self.settings),
-                    params=params,
-                    timeout=self.settings.github_timeout_seconds,
-                )
-        except requests.RequestException:
-            logger.exception(
-                "github_request operation=%s duration_ms=%.1f outcome=error",
+            response = self._http.get(
+                f"{self.settings.github_base_url}{endpoint}",
+                headers=_headers(self.settings),
+                params=params,
+                timeout=self.settings.github_timeout_seconds,
+            )
+        except requests.RequestException as error:
+            logger.warning(
+                "github_request operation=%s duration_ms=%.1f outcome=error error_type=%s",
                 operation,
                 (perf_counter() - started_at) * 1000,
+                type(error).__name__,
             )
             raise
 
@@ -60,25 +72,47 @@ class GitHubClient:
         )
         return response
 
-    def get_user_data(self, username):
+    @staticmethod
+    def _raise_for_status(response: requests.Response) -> None:
+        rate_limit_exhausted = (
+            response.status_code == 429
+            or response.status_code == 403
+            and response.headers.get("X-RateLimit-Remaining") == "0"
+        )
+        if rate_limit_exhausted:
+            raise GitHubRateLimitError(
+                "GitHub API rate limit exceeded. Please try again later."
+            )
+        response.raise_for_status()
+
+    @staticmethod
+    def _parse_json(response: requests.Response, resource: str) -> Any:
+        try:
+            return response.json()
+        except ValueError as error:
+            raise GitHubProtocolError(
+                f"GitHub {resource} response was not valid JSON."
+            ) from error
+
+    def get_user_data(self, username: str) -> dict[str, Any] | None:
         safe_username = quote(username, safe="")
         response = self._get(f"/users/{safe_username}", operation="get_user")
         if response.status_code == 404:
             return None
-        response.raise_for_status()
-        data = response.json()
+        self._raise_for_status(response)
+        data = self._parse_json(response, "profile")
         if not isinstance(data, dict):
             raise GitHubProtocolError("GitHub profile response was not an object.")
         return data
 
-    def get_user_repos(self, username):
+    def get_user_repos(self, username: str) -> list[dict[str, Any]] | None:
         """Return all public repositories with their primary language."""
         safe_username = quote(username, safe="")
-        repositories = []
-        seen_repository_ids = set()
+        repositories: list[dict[str, Any]] = []
+        seen_repository_ids: set[int] = set()
         page = 1
 
-        while True:
+        while page <= self.settings.github_max_repository_pages:
             response = self._get(
                 f"/users/{safe_username}/repos",
                 operation="get_user_repositories",
@@ -91,8 +125,8 @@ class GitHubClient:
             )
             if response.status_code == 404:
                 return None
-            response.raise_for_status()
-            page_data = response.json()
+            self._raise_for_status(response)
+            page_data = self._parse_json(response, "repositories")
             if not isinstance(page_data, list):
                 raise GitHubProtocolError(
                     "GitHub repositories response was not an array."
@@ -123,5 +157,12 @@ class GitHubClient:
             if len(page_data) < 100:
                 break
             page += 1
+
+        if page > self.settings.github_max_repository_pages and len(page_data) == 100:
+            logger.warning(
+                "github_repository_pagination_truncated username=%s max_pages=%s",
+                username,
+                self.settings.github_max_repository_pages,
+            )
 
         return repositories

@@ -2,13 +2,14 @@ import logging
 from contextlib import asynccontextmanager
 from time import perf_counter
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from .cache import TTLCache
 from .config import settings
 from .errors import (
+    GitHubRateLimitError,
     GitHubTimeoutError,
     GitHubUnavailableError,
     InvalidUsernameError,
@@ -18,34 +19,30 @@ from .errors import (
 from .github_api import GitHubClient
 from .logging_config import configure_logging
 from .models import UserResponse
-from .single_flight import SingleFlight
 from .user_service import UserService
 
 
-configure_logging(settings.log_level)
 logger = logging.getLogger(__name__)
-cache = TTLCache(
-    max_entries=settings.cache_max_entries,
-    ttl_seconds=settings.cache_ttl_seconds,
-)
-single_flight = SingleFlight()
-github_client = GitHubClient()
-user_service = UserService(
-    github_client=github_client,
-    cache=cache,
-    single_flight=single_flight,
-)
 
 ERROR_STATUS_CODES = {
     InvalidUsernameError: 400,
     UserNotFoundError: 404,
+    GitHubRateLimitError: 429,
     GitHubTimeoutError: 504,
     GitHubUnavailableError: 502,
 }
 
 
 @asynccontextmanager
-async def lifespan(_app):
+async def lifespan(application: FastAPI):
+    configure_logging(settings.log_level)
+    application.state.user_service = UserService(
+        github_client=GitHubClient(),
+        cache=TTLCache(
+            max_entries=settings.cache_max_entries,
+            ttl_seconds=settings.cache_ttl_seconds,
+        ),
+    )
     logger.info(
         "application_started environment=%s debug=%s cache_ttl_seconds=%s cache_max_entries=%s github_token=%s",
         settings.environment,
@@ -55,7 +52,6 @@ async def lifespan(_app):
         "configured" if settings.github_token else "not_configured",
     )
     yield
-    github_client.session.close()
     logger.info("application_stopped")
 
 
@@ -105,7 +101,14 @@ async def log_request(request: Request, call_next):
     return response
 
 
+def get_user_service(request: Request) -> UserService:
+    return request.app.state.user_service
+
+
 @app.get("/api/user", response_model=UserResponse)
-def get_user(username: str):
+def get_user(
+    username: str,
+    user_service: UserService = Depends(get_user_service),
+) -> UserResponse:
     """Return a summarized public GitHub profile."""
     return user_service.get_user(username)

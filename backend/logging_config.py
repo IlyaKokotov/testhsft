@@ -2,9 +2,7 @@ import logging
 import re
 
 
-LOG_FORMAT = (
-    "%(asctime)s level=%(levelname)s logger=%(name)s message=\"%(message)s\""
-)
+LOG_FORMAT = "%(asctime)s level=%(levelname)s logger=%(name)s message=%(message)s"
 
 SECRET_PATTERNS = (
     re.compile(r"(?i)(authorization\s*[:=]\s*bearer\s+)[^\s,;\"]+"),
@@ -14,30 +12,36 @@ SECRET_PATTERNS = (
 )
 
 
-class SecretRedactionFilter(logging.Filter):
-    """Remove common GitHub and Bearer token formats before a record is emitted."""
+def redact_secrets(message: str) -> str:
+    """Remove common GitHub and Bearer token formats from rendered log text."""
 
-    def filter(self, record):
-        message = record.getMessage()
-        for pattern in SECRET_PATTERNS:
-            if pattern.groups:
-                message = pattern.sub(r"\1[REDACTED]", message)
-            else:
-                message = pattern.sub("[REDACTED]", message)
-
-        record.msg = message
-        record.args = ()
-        return True
+    for pattern in SECRET_PATTERNS:
+        if pattern.groups:
+            message = pattern.sub(r"\1[REDACTED]", message)
+        else:
+            message = pattern.sub("[REDACTED]", message)
+    return message
 
 
-def configure_logging(level):
+class SecretRedactionFormatter(logging.Formatter):
+    """Redact the final output without mutating the shared LogRecord."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        return redact_secrets(super().format(record))
+
+
+def configure_logging(level: str) -> None:
     logging.basicConfig(
         level=level,
         format=LOG_FORMAT,
         datefmt="%Y-%m-%dT%H:%M:%S%z",
         force=True,
     )
-    redaction_filter = SecretRedactionFilter()
     for handler in logging.getLogger().handlers:
-        handler.addFilter(redaction_filter)
+        handler.setFormatter(
+            SecretRedactionFormatter(
+                LOG_FORMAT,
+                datefmt="%Y-%m-%dT%H:%M:%S%z",
+            )
+        )
     logging.getLogger("urllib3").setLevel(logging.WARNING)
