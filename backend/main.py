@@ -2,8 +2,9 @@ import logging
 from contextlib import asynccontextmanager
 from time import perf_counter
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from .cache import TTLCache
 from .config import settings
@@ -11,6 +12,7 @@ from .errors import (
     GitHubTimeoutError,
     GitHubUnavailableError,
     InvalidUsernameError,
+    UserServiceError,
     UserNotFoundError,
 )
 from .github_api import GitHubClient
@@ -33,6 +35,13 @@ user_service = UserService(
     cache=cache,
     single_flight=single_flight,
 )
+
+ERROR_STATUS_CODES = {
+    InvalidUsernameError: 400,
+    UserNotFoundError: 404,
+    GitHubTimeoutError: 504,
+    GitHubUnavailableError: 502,
+}
 
 
 @asynccontextmanager
@@ -67,6 +76,14 @@ app.add_middleware(
 )
 
 
+@app.exception_handler(UserServiceError)
+async def handle_user_service_error(_request: Request, error: UserServiceError):
+    return JSONResponse(
+        status_code=ERROR_STATUS_CODES.get(type(error), 500),
+        content={"detail": str(error)},
+    )
+
+
 @app.middleware("http")
 async def log_request(request: Request, call_next):
     started_at = perf_counter()
@@ -91,13 +108,4 @@ async def log_request(request: Request, call_next):
 @app.get("/api/user", response_model=UserResponse)
 def get_user(username: str):
     """Return a summarized public GitHub profile."""
-    try:
-        return user_service.get_user(username)
-    except InvalidUsernameError as error:
-        raise HTTPException(status_code=400, detail=str(error)) from error
-    except UserNotFoundError as error:
-        raise HTTPException(status_code=404, detail=str(error)) from error
-    except GitHubTimeoutError as error:
-        raise HTTPException(status_code=504, detail=str(error)) from error
-    except GitHubUnavailableError as error:
-        raise HTTPException(status_code=502, detail=str(error)) from error
+    return user_service.get_user(username)

@@ -1,12 +1,13 @@
+import asyncio
+import json
 import unittest
-
-from fastapi import HTTPException
 
 from backend import main
 from backend.errors import (
     GitHubTimeoutError,
     GitHubUnavailableError,
     InvalidUsernameError,
+    UserServiceError,
     UserNotFoundError,
 )
 
@@ -35,7 +36,7 @@ class MainEndpointTests(unittest.TestCase):
 
         self.assertIs(main.get_user("octocat"), expected)
 
-    def test_maps_service_errors_to_http_statuses(self):
+    def test_exception_handler_maps_service_errors_to_http_statuses(self):
         cases = [
             (InvalidUsernameError("invalid"), 400),
             (UserNotFoundError("missing"), 404),
@@ -44,11 +45,18 @@ class MainEndpointTests(unittest.TestCase):
         ]
         for error, expected_status in cases:
             with self.subTest(error=type(error).__name__):
-                main.user_service = FakeService(error=error)
-                with self.assertRaises(HTTPException) as raised:
-                    main.get_user("octocat")
-                self.assertEqual(raised.exception.status_code, expected_status)
-                self.assertEqual(raised.exception.detail, str(error))
+                response = asyncio.run(
+                    main.handle_user_service_error(None, error)
+                )
+                self.assertEqual(response.status_code, expected_status)
+                self.assertEqual(json.loads(response.body), {"detail": str(error)})
+
+    def test_unknown_service_error_maps_to_internal_server_error(self):
+        error = UserServiceError("unexpected")
+
+        response = asyncio.run(main.handle_user_service_error(None, error))
+
+        self.assertEqual(response.status_code, 500)
 
 
 if __name__ == "__main__":
